@@ -74,6 +74,10 @@ export AUTOSSL_INSTALL_DIR="${INSTALL_DIR}"
 exec bash "${INSTALL_DIR}/autossl.sh" "\$@"
 EOF
     chmod +x "$BIN_PATH" "${INSTALL_DIR}/autossl.sh"
+
+    # twice-daily `autossl renew` (systemd timer or cron)
+    AUTOSSL_INSTALL_DIR="$INSTALL_DIR" bash "${INSTALL_DIR}/autossl.sh" schedule \
+        || warn "Could not set up auto-renewal — run: autossl schedule"
 }
 
 install_deps
@@ -83,6 +87,7 @@ setup_system
 echo ""
 log "Done."
 echo "  autossl          — issue certificate"
+echo "  autossl renew    — renew now (also runs twice a day automatically)"
 echo "  autossl update   — update script"
 echo "  autossl uninstall — remove"
 echo ""

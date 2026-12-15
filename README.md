@@ -11,7 +11,7 @@ Production-ready **pure Bash** Let's Encrypt certificate automation with **Marzb
 - **DNS challenge** for wildcards with pluggable DNS providers (Cloudflare first)
 - **Panel integration**: Marzban, Pasarguard, PasarguardBot, PG-Node, or manual/custom path
 - **Interactive CLI** with numeric panel selection (1/2/3/4)
-- **Manual renewal** via `autossl renew` (no background service)
+- **Automatic renewal** twice a day (systemd timer, cron fallback); `autossl renew` still works manually
 - **Expiration checker**, logging, dry-run mode
 - **Backup** existing certificates before overwrite
 
@@ -109,6 +109,7 @@ Shows all certs, domains (SAN), panel path, expiry date and days remaining.
 ```bash
 sudo autossl renew
 sudo autossl renew -d example.com
+sudo autossl schedule     # install/refresh the auto-renew timer
 sudo autossl check
 sudo autossl check -d example.com --warn-days 14
 ```
@@ -141,9 +142,12 @@ privkey.pem
 
 Unlike Marzban/Pasarguard, selecting **PasarguardBot** also wires the certificate into the bot itself:
 
-- If PasarguardBot is installed at `/opt/pasarguardbot` (its `.env` file exists), AutoSSL sets `SSL_CERTFILE` and `SSL_KEYFILE` in `/opt/pasarguardbot/.env` to point at the deployed `fullchain.pem`/`privkey.pem`, then runs `pasarguardbot restart` to apply it (HTTPS in PasarguardBot's API server).
+- If PasarguardBot is installed at `/opt/pasarguardbot` (its `.env` file exists), AutoSSL sets `SSL_CERTFILE` and `SSL_KEYFILE` in `/opt/pasarguardbot/.env` to point at the deployed `fullchain.pem`/`privkey.pem`.
+- If `WEBAPP_URL` is still empty, it is set to `https://<domain>:<FASTAPI_PORT>/api/webapp`. An existing value (e.g. a reverse-proxy URL) is never changed.
+- Then only the bot is restarted (recreated when `.env` changed), without tailing logs, so it also works from the timer.
 - If PasarguardBot isn't found at that path, AutoSSL only deploys the cert files and logs a message asking you to set `SSL_CERTFILE`/`SSL_KEYFILE` manually.
-- This also happens automatically on `autossl renew` for any domain tracked with the PasarguardBot panel.
+- On `autossl renew` the bot's `.env` is the source of truth: if `SSL_CERTFILE` points at this domain, the renewed cert is copied there even if the domain was issued with another target. A manual path such as `/var/lib/pasarguardbot/certs/` is mapped to `/var/lib/pasarguardbot/certs/<domain>/` and the saved state is fixed.
+- When issuing, option `[4]` becomes the default if the bot's `.env` already points at this domain.
 
 ## Cloudflare API (optional)
 
@@ -156,11 +160,14 @@ export CF_Token="your_api_token"
 # or edit /etc/autossl/cloudflare.ini (uncomment and set token)
 ```
 
-## Manual Renewal
+## Renewal
+
+Installing AutoSSL, issuing or renewing sets up `autossl-renew.timer`, which runs `autossl renew` twice a day (`/etc/cron.d/autossl` on systems without systemd). A certificate is only redeployed, and its panel restarted, when the files actually changed, so the timer is a no-op most of the time.
 
 ```bash
-sudo autossl renew
+sudo autossl renew                     # renew now
 sudo autossl renew -d example.com
+systemctl list-timers autossl-renew    # next scheduled run
 ```
 
 ## Project Structure
@@ -177,7 +184,8 @@ lib/
 ├── panels.sh
 ├── state.sh
 ├── expiration.sh
-└── renewal.sh
+├── renewal.sh
+└── schedule.sh
 scripts/install.sh
 ```
 

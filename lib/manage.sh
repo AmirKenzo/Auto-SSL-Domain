@@ -24,7 +24,9 @@ cmd_update() {
     fi
 
     chmod +x "${dir}/autossl.sh"
-    log INFO "Updated successfully. Version: ${AUTOSSL_VERSION}"
+    # run the freshly pulled code so the renewal timer matches the new version
+    bash "${dir}/autossl.sh" schedule || log WARN "Could not set up auto-renewal — run: autossl schedule"
+    log INFO "Updated successfully. Version: $(grep -m1 '^AUTOSSL_VERSION=' "${dir}/lib/common.sh" | cut -d'"' -f2)"
 }
 
 cmd_uninstall() {
@@ -39,6 +41,7 @@ cmd_uninstall() {
     echo ""
     confirm "Uninstall AutoSSL?" "n" || { log INFO "Cancelled."; return; }
 
+    remove_auto_renew
     rm -f "$BIN_PATH"
     rm -rf "$dir"
 

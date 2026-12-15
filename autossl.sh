@@ -25,6 +25,8 @@ source "${AUTOSSL_INSTALL_DIR}/lib/state.sh"
 source "${AUTOSSL_INSTALL_DIR}/lib/expiration.sh"
 # shellcheck source=lib/renewal.sh
 source "${AUTOSSL_INSTALL_DIR}/lib/renewal.sh"
+# shellcheck source=lib/schedule.sh
+source "${AUTOSSL_INSTALL_DIR}/lib/schedule.sh"
 # shellcheck source=lib/manage.sh
 source "${AUTOSSL_INSTALL_DIR}/lib/manage.sh"
 # shellcheck source=lib/list.sh
@@ -46,7 +48,8 @@ Usage:
 Commands:
   issue              Issue a new certificate (interactive, default)
   list               List all certificates, domains & expiry
-  renew              Renew tracked certificate(s)
+  renew              Renew tracked certificate(s) (also runs twice a day automatically)
+  schedule           Install/refresh the automatic renewal timer
   check              Check certificate expiration
   update             Update AutoSSL to latest version
   uninstall          Remove AutoSSL from server
@@ -85,7 +88,7 @@ parse_args() {
             --dns)        CHALLENGE_MODE="dns"; shift ;;
             -d|--domain)  TARGET_DOMAIN="$2"; shift 2 ;;
             --warn-days)  WARN_DAYS="$2"; shift 2 ;;
-            issue|list|renew|check|update|uninstall)
+            issue|list|renew|check|schedule|update|uninstall)
                 COMMAND="$1"; shift ;;
             issue-advanced)
                 COMMAND="issue"; shift ;;
@@ -152,21 +155,28 @@ cmd_issue() {
         die "Deployment failed."
     fi
 
-    panel_post_deploy "$PANEL_NAME" "$PANEL_TARGET"
+    panel_post_deploy "$PANEL_NAME" "$PANEL_TARGET" "$primary"
 
     progress 4 4 "Done"
     domains_str="$(domains_to_string)"
     save_cert_state "$primary" "$domains_str" "$PANEL_NAME" "$PANEL_TARGET" "$ISSUER_BACKEND"
+    ensure_auto_renew
     print_success_box "$primary" "$PANEL_NAME" "$PANEL_TARGET"
 }
 
 cmd_renew() {
     print_banner
+    ensure_auto_renew
     if [[ -n "$TARGET_DOMAIN" ]]; then
         renew_one "$TARGET_DOMAIN" || exit 1
     else
         renew_all || exit 1
     fi
+}
+
+cmd_schedule() {
+    [[ "$(id -u)" -eq 0 ]] || die "Run as root: sudo autossl schedule"
+    ensure_auto_renew
 }
 
 cmd_check() {
@@ -200,6 +210,7 @@ main() {
         list)      cmd_list ;;
         renew)     cmd_renew ;;
         check)     cmd_check ;;
+        schedule)  cmd_schedule ;;
         update)    cmd_update ;;
         uninstall) cmd_uninstall ;;
         *)         cmd_issue ;;

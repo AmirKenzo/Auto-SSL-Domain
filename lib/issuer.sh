@@ -193,8 +193,15 @@ renew_acme_sh() {
     log INFO "Renewing ${primary} via acme.sh..."
     if [[ "$DRY_RUN" -eq 1 ]]; then
         log DRY-RUN "Would run: ${cmd[*]}"
-    elif ! "${cmd[@]}"; then
-        return 1
+    else
+        local rc=0
+        "${cmd[@]}" || rc=$?
+        # acme.sh exits 2 when the certificate is not due for renewal yet
+        if [[ "$rc" -eq 2 ]]; then
+            log INFO "${primary} is not due for renewal yet."
+        elif [[ "$rc" -ne 0 ]]; then
+            return 1
+        fi
     fi
     _set_acme_paths "$primary"
 }
